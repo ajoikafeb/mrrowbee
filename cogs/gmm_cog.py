@@ -126,7 +126,7 @@ class GMMCog(commands.Cog):
         entries = gmm.get('entries', [])
         if not entries:
             await interaction.response.send_message('No entries.', ephemeral=True)
-            config['gmm']['active'] = False
+            config['gmm'] = {'active': False, 'channel_id': None, 'month': None, 'entries': []}
             save_config(config)
             return
 
@@ -178,7 +178,7 @@ class GMMCog(commands.Cog):
         else:
             await interaction.response.send_message(mention, embed=embed)
 
-        config['gmm']['active'] = False
+        config['gmm'] = {'active': False, 'channel_id': None, 'month': None, 'entries': []}
         save_config(config)
 
     @gmm.command(name='entries', description='List all entries')
