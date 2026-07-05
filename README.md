@@ -13,9 +13,9 @@ Forward messages from Telegram channels to Discord channels automatically.
 
 | Command | Description |
 |---------|-------------|
-| `/add channel:<@name>` | Register a Telegram channel |
-| `/test [channel]` | Test forward the last message |
-| `/config [channel] [#discord] [@role]` | View or update forwarding config |
+| `/forward add <@name>` | Register a Telegram channel |
+| `/forward test [channel]` | Test forward the last message |
+| `/forward config [channel] [#discord] [@role]` | View or update forwarding config |
 
 - Only **text** and **photos** are forwarded (documents skipped)
 - Promo codes (uppercase + digits) auto-wrapped in backticks for easy copy

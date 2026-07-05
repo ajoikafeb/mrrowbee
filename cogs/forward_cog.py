@@ -46,7 +46,9 @@ class ForwardCog(commands.Cog):
             if current.lower() in ch.lower()
         ][:25]
 
-    @app_commands.command(name='add', description='Add Telegram channel to forward list')
+    forward = app_commands.Group(name='forward', description='Telegram channel forward management')
+
+    @forward.command(name='add', description='Add Telegram channel to forward list')
     @app_commands.describe(channel='Telegram channel username (e.g. @channel_name)')
     async def add_channel(self, interaction: discord.Interaction, channel: str):
         await interaction.response.defer(ephemeral=True)
@@ -71,7 +73,7 @@ class ForwardCog(commands.Cog):
         except Exception as e:
             await interaction.followup.send(f'Failed: {e}')
 
-    @app_commands.command(name='test', description='Test forward last message from Telegram channel')
+    @forward.command(name='test', description='Test forward last message from Telegram channel')
     @app_commands.describe(channel='Telegram channel (optional, defaults to first configured)')
     @app_commands.autocomplete(channel=_channel_autocomplete)
     async def test_forward(self, interaction: discord.Interaction, channel: str = None):
@@ -139,7 +141,7 @@ class ForwardCog(commands.Cog):
         except Exception as e:
             await interaction.followup.send(f'Failed: {e}')
 
-    @app_commands.command(name='config', description='View all configs or update a Telegram channel')
+    @forward.command(name='config', description='View all configs or update a Telegram channel')
     @app_commands.describe(
         telegram_channel='Telegram channel (leave empty to see all)',
         discord_channel='Target Discord channel',
