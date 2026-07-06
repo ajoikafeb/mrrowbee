@@ -7,3 +7,8 @@ __pycache__/
 *.pyo
 *.tar
 *.zip
+.cache/
+.local/
+records.db
+config.json
+config.json.migrated

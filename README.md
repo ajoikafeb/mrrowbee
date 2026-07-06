@@ -2,7 +2,7 @@
 
 ![icon](asset/icon.png)
 
-**MrRowbee** is a custom Discord bot for personal server use. Handles Telegram channel forwarding, hosts the monthly Guess My Monthly game, and manages the Lamelist for Kick/Shuffle username tracking.
+**MrRowbee** is a custom Discord bot for personal server use. Handles Telegram channel forwarding, hosts the monthly Guess My Monthly game, manages the Lamelist for Kick/Shuffle username tracking, and records Telegram channel activity.
 
 ---
 
@@ -58,16 +58,20 @@ Duplicate detection shows the existing entry with timestamp.
 
 ```
 ├── main.py                 # Entry point
-├── config.json             # Data storage
+├── config.json             # Data storage (legacy)
+├── config_utils.py         # Config load/save helpers
 ├── .env                    # Credentials (DISCORD_TOKEN, API_ID, API_HASH)
+├── .env.example            # Example credentials file
 ├── requirements.txt
 ├── asset/                  # Images (icon.png, banner.png, 001.png)
 ├── storage/                # Temp files (Telegram attachments)
 ├── telegram_session/       # Telethon session
+├── config/                 # Per-guild config JSONs
 └── cogs/
     ├── forward_cog.py      # Telegram forward commands
     ├── tele_handler.py     # Telegram auto-forward listener
     ├── gmm_cog.py          # Guess My Monthly game
+    ├── record.py           # Telegram channel activity recorder
     └── lamelist_cog.py     # Lamelist manager
 ```
 
