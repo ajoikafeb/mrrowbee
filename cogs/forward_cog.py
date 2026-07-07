@@ -1,24 +1,9 @@
-import json
 import os
 import re
 import discord
 from discord import app_commands
 from discord.ext import commands
-
-CONFIG_PATH = 'config.json'
-
-
-def load_config():
-    if not os.path.exists(CONFIG_PATH):
-        return {"telegram_channels": {}}
-    with open(CONFIG_PATH, 'r') as f:
-        return json.load(f)
-
-
-def save_config(data):
-    with open(CONFIG_PATH, 'w') as f:
-        json.dump(data, f, indent=2)
-
+from config_utils import load_guild_config, save_guild_config
 
 _CODE_RE = re.compile(r'^[A-Z0-9]{3,20}$')
 
@@ -34,12 +19,33 @@ def _format_codes(text: str) -> str:
     return '\n'.join(result)
 
 
+class DeleteChannelView(discord.ui.View):
+    def __init__(self, options):
+        super().__init__(timeout=60)
+        self.add_item(DeleteChannelSelect(options))
+
+
+class DeleteChannelSelect(discord.ui.Select):
+    def __init__(self, options):
+        super().__init__(placeholder='Select a channel to clear config...', min_values=1, max_values=1, options=options)
+
+    async def callback(self, interaction: discord.Interaction):
+        channel = self.values[0]
+        config = load_guild_config(interaction.guild.id)
+        if channel not in config['telegram_channels']:
+            await interaction.response.edit_message(content=f'{channel} not found.', view=None)
+            return
+        config['telegram_channels'][channel] = {"discord_channel_id": None, "role_id": None}
+        save_guild_config(interaction.guild.id, config)
+        await interaction.response.edit_message(content=f'Config for {channel} cleared (Discord channel & role reset).', view=None)
+
+
 class ForwardCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
     async def _channel_autocomplete(self, interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
-        config = load_config()
+        config = load_guild_config(interaction.guild.id)
         return [
             app_commands.Choice(name=ch, value=ch)
             for ch in config['telegram_channels']
@@ -56,7 +62,7 @@ class ForwardCog(commands.Cog):
         if not channel.startswith('@'):
             channel = '@' + channel
 
-        config = load_config()
+        config = load_guild_config(interaction.guild.id)
         if channel in config['telegram_channels']:
             await interaction.followup.send(f'{channel} already registered.')
             return
@@ -68,7 +74,7 @@ class ForwardCog(commands.Cog):
                 "discord_channel_id": None,
                 "role_id": None
             }
-            save_config(config)
+            save_guild_config(interaction.guild.id, config)
             await interaction.followup.send(f'Channel {channel} successfully added!')
         except Exception as e:
             await interaction.followup.send(f'Failed: {e}')
@@ -79,7 +85,7 @@ class ForwardCog(commands.Cog):
     async def test_forward(self, interaction: discord.Interaction, channel: str = None):
         await interaction.response.defer(ephemeral=True)
 
-        config = load_config()
+        config = load_guild_config(interaction.guild.id)
         if not config['telegram_channels']:
             await interaction.followup.send('No channels yet. Use /add channel.')
             return
@@ -128,18 +134,37 @@ class ForwardCog(commands.Cog):
                     os.makedirs('storage', exist_ok=True)
                     photo_part = await msg.download_media(file='storage/')
 
+                am = discord.AllowedMentions(roles=True)
                 if text_part and photo_part:
-                    await target_channel.send(f"{prefix}\n{text_part}", file=discord.File(photo_part), suppress_embeds=True)
+                    await target_channel.send(f"{prefix}\n{text_part}", file=discord.File(photo_part), suppress_embeds=True, allowed_mentions=am)
                 elif text_part:
-                    await target_channel.send(f"{prefix}\n{text_part}", suppress_embeds=True)
+                    await target_channel.send(f"{prefix}\n{text_part}", suppress_embeds=True, allowed_mentions=am)
                 elif photo_part:
-                    await target_channel.send(prefix, file=discord.File(photo_part), suppress_embeds=True)
+                    await target_channel.send(prefix, file=discord.File(photo_part), suppress_embeds=True, allowed_mentions=am)
                 else:
                     pass
                 break
             await interaction.followup.send(f'Last message from {target_key} sent to {target_channel.mention}.')
         except Exception as e:
             await interaction.followup.send(f'Failed: {e}')
+
+    @forward.command(name='remove', description='Remove a Telegram channel from forward list')
+    @app_commands.describe(channel='Telegram channel to remove')
+    @app_commands.autocomplete(channel=_channel_autocomplete)
+    async def remove_channel(self, interaction: discord.Interaction, channel: str):
+        await interaction.response.defer(ephemeral=True)
+
+        if not channel.startswith('@'):
+            channel = '@' + channel
+
+        config = load_guild_config(interaction.guild.id)
+        if channel not in config['telegram_channels']:
+            await interaction.followup.send(f'{channel} not registered.')
+            return
+
+        del config['telegram_channels'][channel]
+        save_guild_config(interaction.guild.id, config)
+        await interaction.followup.send(f'{channel} removed from forward list.')
 
     @forward.command(name='config', description='View all configs or update a Telegram channel')
     @app_commands.describe(
@@ -156,18 +181,25 @@ class ForwardCog(commands.Cog):
         role: discord.Role = None
     ):
         await interaction.response.defer(ephemeral=True)
-        config = load_config()
+        config = load_guild_config(interaction.guild.id)
 
         if not telegram_channel and not discord_channel and not role:
             if not config['telegram_channels']:
                 await interaction.followup.send('No channels yet. Use /add channel.')
                 return
             embed = discord.Embed(title='Forward Config List', color=discord.Color.blue())
+            opts = []
             for ch, cfg in config['telegram_channels'].items():
                 dc = f'<#{cfg["discord_channel_id"]}>' if cfg.get('discord_channel_id') else 'not set'
                 rl = f'<@&{cfg["role_id"]}>' if cfg.get('role_id') else 'not set'
                 embed.add_field(name=ch, value=f'Discord: {dc}\nRole: {rl}', inline=False)
-            await interaction.followup.send(embed=embed)
+                dc_plain = interaction.guild.get_channel(cfg['discord_channel_id']).name if cfg.get('discord_channel_id') and interaction.guild.get_channel(cfg['discord_channel_id']) else 'not set'
+                role = interaction.guild.get_role(cfg['role_id']) if cfg.get('role_id') else None
+                role_name = f'@{role.name}' if role else 'not set'
+                label = f'{ch} → #{dc_plain}'
+                opts.append(discord.SelectOption(label=label[:100], value=ch, description=f'Role: {role_name}'))
+            view = DeleteChannelView(opts)
+            await interaction.followup.send(embed=embed, view=view)
             return
 
         if not telegram_channel:
@@ -196,7 +228,7 @@ class ForwardCog(commands.Cog):
             await interaction.followup.send(f'**Config {telegram_channel}**\nDiscord: {dc}\nRole: {rl}')
             return
 
-        save_config(config)
+        save_guild_config(interaction.guild.id, config)
         await interaction.followup.send(f'Updated: {", ".join(changed)}')
 
 

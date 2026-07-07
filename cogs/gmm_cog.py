@@ -1,13 +1,9 @@
-import json
-import os
 import re
-from collections import Counter
 from datetime import datetime
 import discord
 from discord import app_commands
 from discord.ext import commands
-
-CONFIG_PATH = 'config.json'
+from config_utils import load_guild_config, save_guild_config
 
 
 def parse_amount(raw: str) -> float | None:
@@ -46,21 +42,6 @@ def find_amount(text: str) -> float | None:
     return None
 
 
-def load_config():
-    if not os.path.exists(CONFIG_PATH):
-        return {"telegram_channels": {}, "gmm": {"active": False, "channel_id": None, "month": None, "entries": []}}
-    with open(CONFIG_PATH, 'r') as f:
-        data = json.load(f)
-    if 'gmm' not in data:
-        data['gmm'] = {"active": False, "channel_id": None, "month": None, "entries": []}
-    return data
-
-
-def save_config(data):
-    with open(CONFIG_PATH, 'w') as f:
-        json.dump(data, f, indent=2)
-
-
 async def _admin_only(interaction: discord.Interaction):
     if not interaction.user.guild_permissions.administrator:
         await interaction.response.send_message('Only admins can use this command.', ephemeral=True)
@@ -80,7 +61,7 @@ class GMMCog(commands.Cog):
         if not await _admin_only(interaction):
             return
 
-        config = load_config()
+        config = load_guild_config(interaction.guild.id)
         month = datetime.now().strftime('%Y-%m')
 
         config['gmm'] = {
@@ -89,7 +70,7 @@ class GMMCog(commands.Cog):
             'month': month,
             'entries': []
         }
-        save_config(config)
+        save_guild_config(interaction.guild.id, config)
 
         msg = (
             f'# 🎯 GUESS MY MONTHLY IS NOW OPEN!\n\n'
@@ -106,8 +87,9 @@ class GMMCog(commands.Cog):
             f'⏰ Entries are now OPEN!\n\n'
             f'Good luck everyone! 🍀'
         )
+        mention_kw = {'allowed_mentions': discord.AllowedMentions(roles=True)} if role else {}
         if role:
-            await interaction.response.send_message(role.mention, embed=discord.Embed(description=msg, color=discord.Color.blue()))
+            await interaction.response.send_message(role.mention, embed=discord.Embed(description=msg, color=discord.Color.blue()), **mention_kw)
         else:
             await interaction.response.send_message(embed=discord.Embed(description=msg, color=discord.Color.blue()))
 
@@ -117,7 +99,7 @@ class GMMCog(commands.Cog):
         if not await _admin_only(interaction):
             return
 
-        config = load_config()
+        config = load_guild_config(interaction.guild.id)
         gmm = config.get('gmm', {})
         if not gmm.get('active'):
             await interaction.response.send_message('No active game.', ephemeral=True)
@@ -127,7 +109,7 @@ class GMMCog(commands.Cog):
         if not entries:
             await interaction.response.send_message('No entries.', ephemeral=True)
             config['gmm'] = {'active': False, 'channel_id': None, 'month': None, 'entries': []}
-            save_config(config)
+            save_guild_config(interaction.guild.id, config)
             return
 
         user_best = {}
@@ -173,17 +155,18 @@ class GMMCog(commands.Cog):
             file = None
             has_file = False
 
+        kw = {'allowed_mentions': discord.AllowedMentions(roles=True)} if role else {}
         if has_file:
-            await interaction.response.send_message(mention, embed=embed, file=file)
+            await interaction.response.send_message(mention, embed=embed, file=file, **kw)
         else:
-            await interaction.response.send_message(mention, embed=embed)
+            await interaction.response.send_message(mention, embed=embed, **kw)
 
         config['gmm'] = {'active': False, 'channel_id': None, 'month': None, 'entries': []}
-        save_config(config)
+        save_guild_config(interaction.guild.id, config)
 
     @gmm.command(name='entries', description='List all entries')
     async def gmm_entries(self, interaction: discord.Interaction):
-        config = load_config()
+        config = load_guild_config(interaction.guild.id)
         gmm = config.get('gmm', {})
         entries = gmm.get('entries', [])
 
@@ -203,12 +186,94 @@ class GMMCog(commands.Cog):
 
         await interaction.response.send_message(text, ephemeral=True)
 
+    @gmm.command(name='pick', description='Backup: scan messages in ID range and pick closest guess')
+    @app_commands.describe(first='First message ID', last='Last message ID', target='Target amount (e.g. 250)', role='Role to mention (optional)')
+    async def gmm_pick(self, interaction: discord.Interaction, first: str, last: str, target: float, role: discord.Role = None):
+        if not await _admin_only(interaction):
+            return
+
+        try:
+            first_id = int(first)
+            last_id = int(last)
+        except ValueError:
+            await interaction.response.send_message('Invalid message ID.', ephemeral=True)
+            return
+
+        await interaction.response.defer()
+
+        config = load_guild_config(interaction.guild.id)
+        channel_id = config.get('gmm', {}).get('channel_id')
+        if not channel_id:
+            await interaction.followup.send('No GMM channel configured. Run /gmm start first.')
+            return
+
+        channel = self.bot.get_channel(int(channel_id))
+        if not channel:
+            await interaction.followup.send('GMM channel not found.')
+            return
+
+        entries = []
+        async for msg in channel.history(limit=500, after=discord.Object(id=first_id - 1), before=discord.Object(id=last_id + 1)):
+            if msg.author.bot:
+                continue
+            amount = find_amount(msg.content)
+            if amount is not None:
+                entries.append({'user_id': msg.author.id, 'username': str(msg.author), 'amount': amount, 'message_id': msg.id})
+
+        if not entries:
+            await interaction.followup.send('No valid guesses found in that range.')
+            return
+
+        user_best = {}
+        for e in entries:
+            uid = e['user_id']
+            dist = abs(e['amount'] - target)
+            if uid not in user_best or dist < abs(user_best[uid]['amount'] - target):
+                user_best[uid] = e
+
+        ranked = sorted(user_best.values(), key=lambda e: abs(e['amount'] - target))
+        top3 = ranked[:3]
+        total_unique = len(user_best)
+
+        mention = role.mention if role else ''
+        medals = ['🥇', '🥈', '🥉']
+        lines = [f'# 🎉 MANUAL PICK WINNER\n',
+                 f'Messages: [{first}](https://discord.com/channels/{interaction.guild.id}/{channel.id}/{first}) — [{last}](https://discord.com/channels/{interaction.guild.id}/{channel.id}/{last})\n',
+                 f'Target: **${target:.2f}** | Scanned: {len(entries)} guess(es)\n',
+                 f'# 🏆 TOP 3\n']
+        for i, e in enumerate(top3):
+            u = interaction.guild.get_member(e['user_id'])
+            name = u.mention if u else f'<@{e["user_id"]}>'
+            diff = e['amount'] - target
+            lines.append(f'{medals[i]} **#{i+1}** — {name}')
+            lines.append(f'• Guess: **${e["amount"]:.2f}**')
+            lines.append(f'• Difference: **${abs(diff):.2f}** ({"above" if diff > 0 else "below" if diff < 0 else "exact"})\n')
+
+        lines.append(f'📊 Unique participants: **{total_unique}**')
+
+        embed = discord.Embed(description='\n'.join(lines), color=discord.Color.gold())
+        try:
+            file = discord.File('asset/001.png', filename='001.png')
+            embed.set_image(url='attachment://001.png')
+        except Exception:
+            file = None
+
+        kw = {'allowed_mentions': discord.AllowedMentions(roles=True)} if role else {}
+        if mention and file:
+            await interaction.followup.send(mention, embed=embed, file=file, **kw)
+        elif file:
+            await interaction.followup.send(embed=embed, file=file, **kw)
+        elif mention:
+            await interaction.followup.send(mention, embed=embed, **kw)
+        else:
+            await interaction.followup.send(embed=embed, **kw)
+
     @commands.Cog.listener()
     async def on_message(self, message):
         if message.author.bot:
             return
 
-        config = load_config()
+        config = load_guild_config(message.guild.id)
         gmm = config.get('gmm', {})
         if not gmm.get('active'):
             return
@@ -234,7 +299,7 @@ class GMMCog(commands.Cog):
             'message_id': message.id
         })
         config['gmm'] = gmm
-        save_config(config)
+        save_guild_config(message.guild.id, config)
 
         try:
             await message.add_reaction('✅')

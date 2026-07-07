@@ -1,10 +1,12 @@
 import os
+import json
 import asyncio
 import logging
 from dotenv import load_dotenv
 import discord
 from discord.ext import commands
 from telethon import TelegramClient, events
+from config_utils import save_guild_config
 
 load_dotenv()
 
@@ -20,24 +22,34 @@ intents = discord.Intents.default()
 intents.message_content = True
 
 bot = commands.Bot(command_prefix='!', intents=intents)
-tele_client = TelegramClient(SESSION_PATH, API_ID, API_HASH)
 
 async def main():
+    tele_client = TelegramClient(SESSION_PATH, API_ID, API_HASH)
     try:
         await tele_client.start()
         logger.info("Telegram client started")
 
         bot.tele_client = tele_client
 
-        await bot.load_extension('cogs.forward_cog')
-        await bot.load_extension('cogs.tele_handler')
-        await bot.load_extension('cogs.gmm_cog')
-        await bot.load_extension('cogs.lamelist_cog')
+        for file in os.listdir('cogs'):
+            if file.endswith('.py') and file != '__init__.py':
+                await bot.load_extension(f'cogs.{file[:-3]}')
+                logger.info('Loaded cog: cogs.%s', file[:-3])
 
         @bot.event
         async def on_ready():
+            for guild in bot.guilds:
+                guild_config_path = f'config/{guild.id}.json'
+                if not os.path.exists(guild_config_path):
+                    if os.path.exists('config.json'):
+                        with open('config.json') as f:
+                            data = json.load(f)
+                        save_guild_config(guild.id, data)
+                        os.rename('config.json', 'config.json.migrated')
+                        logger.info(f'Migrated config.json to {guild_config_path}')
+                        break
             await bot.tree.sync()
-            logger.info(f'Bot online as {bot.user} | Slash commands synced')
+            logger.info(f'Bot online as {bot.user} | {len(bot.guilds)} guild(s) | Slash commands synced')
 
         await bot.start(DISCORD_TOKEN)
     except KeyboardInterrupt:

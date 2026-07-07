@@ -1,11 +1,9 @@
-import json
 import os
 import re
 import discord
 from discord.ext import commands
 from telethon import events
-
-CONFIG_PATH = 'config.json'
+from config_utils import iter_all_configs
 
 _CODE_RE = re.compile(r'^[A-Z0-9]{3,20}$')
 
@@ -21,65 +19,53 @@ def _format_codes(text: str) -> str:
     return '\n'.join(result)
 
 
-def load_config():
-    if not os.path.exists(CONFIG_PATH):
-        return {"telegram_channels": {}}
-    with open(CONFIG_PATH, 'r') as f:
-        return json.load(f)
-
-
 class TeleHandler(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
     async def forward_handler(self, event):
-        config = load_config()
         chat = await event.get_chat()
         username = getattr(chat, 'username', None)
         if username:
             username = '@' + username
-
-        if not username or username not in config['telegram_channels']:
+        if not username:
             return
 
-        cfg = config['telegram_channels'][username]
-        channel_id = cfg.get('discord_channel_id')
-        role_id = cfg.get('role_id')
+        for guild_id, config in iter_all_configs():
+            cfg = config.get('telegram_channels', {}).get(username)
+            if not cfg:
+                continue
 
-        if not channel_id:
-            return
+            channel_id = cfg.get('discord_channel_id')
+            role_id = cfg.get('role_id')
+            if not channel_id:
+                continue
 
-        channel = self.bot.get_channel(int(channel_id))
-        if not channel:
-            return
+            channel = self.bot.get_channel(int(channel_id))
+            if not channel:
+                continue
 
-        content = ''
-        if role_id:
-            content = f'<@&{role_id}>'
+            try:
+                text_content = _format_codes(event.text) if event.text else ''
+                role_part = f'<@&{role_id}>' if role_id else ''
+                sent = False
 
-        try:
-            text_content = _format_codes(event.text) if event.text else ''
-            role_part = content  # may be '' or '<@&role>'
-            sent = False
+                allowed_mentions = discord.AllowedMentions(roles=True) if role_id else None
 
-            if text_content:
-                msg = (role_part + '\n' + text_content) if role_part else text_content
-                await channel.send(msg, suppress_embeds=True)
-                sent = True
+                if text_content:
+                    msg = (role_part + '\n' + text_content) if role_part else text_content
+                    await channel.send(msg, suppress_embeds=True, allowed_mentions=allowed_mentions)
+                    sent = True
 
-            if event.photo:
-                os.makedirs('storage', exist_ok=True)
-                path = await event.download_media(file='storage/')
-                if sent:
-                    await channel.send(file=discord.File(path), suppress_embeds=True)
-                else:
-                    await channel.send(role_part, file=discord.File(path), suppress_embeds=True)
-                sent = True
-
-            if not sent:
-                return
-        except Exception as e:
-            print(f'Forward error for {username}: {e}')
+                if event.photo:
+                    os.makedirs('storage', exist_ok=True)
+                    path = await event.download_media(file='storage/')
+                    if sent:
+                        await channel.send(file=discord.File(path), suppress_embeds=True, allowed_mentions=allowed_mentions)
+                    else:
+                        await channel.send(role_part, file=discord.File(path), suppress_embeds=True, allowed_mentions=allowed_mentions)
+            except Exception as e:
+                print(f'Forward error for {username}: {e}')
 
     @commands.Cog.listener()
     async def on_ready(self):
