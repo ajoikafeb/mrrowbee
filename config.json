@@ -1,39 +1,31 @@
 {
   "telegram_channels": {
     "@shuffle": {
-      "discord_channel_id": 1383841347903033506,
-      "role_id": 1383821581394120744
+      "discord_channel_id": 1383841347903033600,
+      "role_id": 1383821581394120700
     },
     "@shuffleboost": {
-      "discord_channel_id": 1383841347903033506,
-      "role_id": 1383821581394120744
+      "discord_channel_id": 1383841347903033600,
+      "role_id": 1383821581394120700
     }
   },
   "gmm": {
     "active": false,
-    "channel_id": 1383841347903033506,
+    "channel_id": 1383841347903033600,
     "month": "2026-07",
     "entries": [
       {
-        "user_id": 1036558784446877716,
+        "user_id": 1036558784446877700,
         "username": "ajoika_feb",
-        "amount": 2398.0,
-        "message_id": 1523232926265774171
+        "amount": 2398,
+        "message_id": 1523232926265774000
       },
       {
-        "user_id": 1331426333745614921,
+        "user_id": 1331426333745614800,
         "username": "vidya_nad",
-        "amount": 333.0,
-        "message_id": 1523233076942213182
+        "amount": 333,
+        "message_id": 1523233076942213000
       }
     ]
-  },
-  "lamelist": [
-    {
-      "kick": "ajoikafeb",
-      "shuffle": "ajoikarow",
-      "added_at": "2026-07-05 14:54:06",
-      "added_by": 1331426333745614921
-    }
-  ]
+  }
 }

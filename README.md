@@ -2,7 +2,7 @@
 
 ![icon](asset/icon.png)
 
-**MrRowbee** is a custom Discord bot for managing Telegram channel forwarding, hosting the monthly Guess My Monthly game, and tracking Kick/Shuffle usernames via Lamelist.
+**MrRowbee** is a custom Discord bot for managing Telegram channel forwarding, hosting the monthly Guess My Monthly game, and tracking Kick/Shuffle usernames via Record.
 
 ---
 
@@ -15,6 +15,7 @@ Forward messages from Telegram channels to Discord automatically using a Telegra
 |---------|-------------|
 | `/forward add <@name>` | Register a Telegram channel |
 | `/forward test [channel]` | Test forward the last message |
+| `/forward remove <channel>` | Remove a Telegram channel |
 | `/forward config [channel] [#discord] [@role]` | View or update forwarding config |
 
 - Auto-forwards new messages in real-time
@@ -33,6 +34,7 @@ Monthly guessing game where members guess the final monthly amount in USD.
 | `/gmm start [@role]` | Start the game (admin only) |
 | `/gmm end <target> [@role]` | End game, find closest guess (admin only) |
 | `/gmm entries` | List all submitted entries |
+| `/gmm pick <first> <last> <target> [@role]` | Backup: scan message ID range, pick closest guess |
 
 **Rules:**
 - One guess per member (duplicate attempts get ❌)
@@ -44,15 +46,14 @@ Monthly guessing game where members guess the final monthly amount in USD.
 
 ---
 
-### 3. Lamelist
-Track Kick and Shuffle username pairs with pagination.
+### 3. Record
+Track Kick and Shuffle username pairs with duplicate detection.
 
 | Command | Description |
 |---------|-------------|
-| `/lamelist add kick:<str> shuffle:<str>` | Add a username pair |
-| `/lamelist list` | View all entries with pagination |
-
-- Duplicate detection (by Kick or Shuffle username) shows existing entry with timestamp
+| `/record add <kick> <shuffle>` | Add a Kick + Shuffle account record |
+| `/record check <username>` | Find record by Kick or Shuffle username |
+| `/record remove <username>` | Remove a record |
 
 ---
 
@@ -60,7 +61,9 @@ Track Kick and Shuffle username pairs with pagination.
 
 ```
 ├── main.py                 # Entry point
-├── config.json             # Data storage
+├── config_utils.py         # Config load/save helpers
+├── config/                 # Per-guild config JSONs
+├── records.db              # SQLite database (Record)
 ├── .env                    # Credentials (DISCORD_TOKEN, API_ID, API_HASH)
 ├── .env.example            # Template credentials
 ├── .gitignore
@@ -73,7 +76,7 @@ Track Kick and Shuffle username pairs with pagination.
     ├── forward_cog.py      # /forward commands
     ├── tele_handler.py     # Telegram auto-forward listener
     ├── gmm_cog.py          # /gmm game
-    └── lamelist_cog.py     # /lamelist manager
+    └── record.py           # /record commands
 ```
 
 ## Setup
