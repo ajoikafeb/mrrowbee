@@ -1,20 +1,24 @@
 {
   "telegram_channels": {
     "@shuffle": {
-      "discord_channel_id": 1382300756627161000,
-      "role_id": 1381509311024337000
+      "discord_channel_id": 1382300756627161179,
+      "role_id": 1381509311024337008
     },
     "@shuffleboost": {
-      "discord_channel_id": 1382300756627161000,
-      "role_id": 1381509311024337000
-    },
-    "@airdropfind": {
-      "discord_channel_id": 1362635055650046200,
-      "role_id": 1381509311024337000
+      "discord_channel_id": 1382300756627161179,
+      "role_id": 1381509311024337008
     },
     "@shufflevipss": {
-      "discord_channel_id": 1382300756627161000,
-      "role_id": 1381509311024337000
+      "discord_channel_id": 1382300756627161179,
+      "role_id": 1381509311024337008
+    },
+    "@shufflevip": {
+      "discord_channel_id": 1382300756627161179,
+      "role_id": 1381509311024337008
+    },
+    "@shufflesports": {
+      "discord_channel_id": 1382300756627161179,
+      "role_id": 1381509311024337008
     }
   },
   "gmm": {
@@ -22,5 +26,22 @@
     "channel_id": null,
     "month": null,
     "entries": []
+  },
+  "user_telegram_channels": {
+    "@shuffle": {
+      "discord_channel_id": 1320458513297834115
+    },
+    "@shuffleboost": {
+      "discord_channel_id": 1320458513297834115
+    },
+    "@shufflesports": {
+      "discord_channel_id": 1320458513297834115
+    },
+    "@shufflevip": {
+      "discord_channel_id": 1320458513297834115
+    },
+    "@shufflevipss": {
+      "discord_channel_id": 1320458513297834115
+    }
   }
 }

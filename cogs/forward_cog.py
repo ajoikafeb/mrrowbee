@@ -37,7 +37,7 @@ class DeleteChannelSelect(discord.ui.Select):
             return
         config['telegram_channels'][channel] = {"discord_channel_id": None, "role_id": None}
         save_guild_config(interaction.guild.id, config)
-        await interaction.response.edit_message(content=f'Config for {channel} cleared (Discord channel & role reset).', view=None)
+        await interaction.response.edit_message(content=f'Config for {channel} cleared.', view=None)
 
 
 class ForwardCog(commands.Cog):
@@ -141,8 +141,6 @@ class ForwardCog(commands.Cog):
                     await target_channel.send(f"{prefix}\n{text_part}", suppress_embeds=True, allowed_mentions=am)
                 elif photo_part:
                     await target_channel.send(prefix, file=discord.File(photo_part), suppress_embeds=True, allowed_mentions=am)
-                else:
-                    pass
                 break
             await interaction.followup.send(f'Last message from {target_key} sent to {target_channel.mention}.')
         except Exception as e:
@@ -194,8 +192,8 @@ class ForwardCog(commands.Cog):
                 rl = f'<@&{cfg["role_id"]}>' if cfg.get('role_id') else 'not set'
                 embed.add_field(name=ch, value=f'Discord: {dc}\nRole: {rl}', inline=False)
                 dc_plain = interaction.guild.get_channel(cfg['discord_channel_id']).name if cfg.get('discord_channel_id') and interaction.guild.get_channel(cfg['discord_channel_id']) else 'not set'
-                role = interaction.guild.get_role(cfg['role_id']) if cfg.get('role_id') else None
-                role_name = f'@{role.name}' if role else 'not set'
+                role_obj = interaction.guild.get_role(cfg['role_id']) if cfg.get('role_id') else None
+                role_name = f'@{role_obj.name}' if role_obj else 'not set'
                 label = f'{ch} → #{dc_plain}'
                 opts.append(discord.SelectOption(label=label[:100], value=ch, description=f'Role: {role_name}'))
             view = DeleteChannelView(opts)

@@ -46,7 +46,20 @@ Monthly guessing game where members guess the final monthly amount in USD.
 
 ---
 
-### 3. Record
+### 3. User Forward
+Forward via your Discord user account (user token). No role mentions, target by channel ID.
+
+| Command | Description |
+|---------|-------------|
+| `/userforward add <@names> <channel_id>` | Add channel(s) — comma-separated |
+| `/userforward addmulti <channel_id>` | Add multiple channels via select menu |
+| `/userforward test [channel]` | Test forward the last message |
+| `/userforward remove <channel>` | Remove a channel |
+| `/userforward list` | List all configured channels |
+
+---
+
+### 4. Record
 Track Kick and Shuffle username pairs with duplicate detection.
 
 | Command | Description |
@@ -65,7 +78,7 @@ Track Kick and Shuffle username pairs with duplicate detection.
 ├── config/                 # Per-guild config JSONs
 ├── records.db              # SQLite database (Record)
 ├── .env                    # Credentials (DISCORD_TOKEN, API_ID, API_HASH)
-├── .env.example            # Template credentials
+├── .env.example            # Template credentials (USER_TOKEN for user-forward)
 ├── .gitignore
 ├── requirements.txt
 ├── README.md
@@ -73,7 +86,8 @@ Track Kick and Shuffle username pairs with duplicate detection.
 ├── storage/                # Temp files (Telegram attachments)
 ├── telegram_session/       # Telethon session (auto-generated)
 └── cogs/
-    ├── forward_cog.py      # /forward commands
+    ├── forward_cog.py      # /forward commands (bot account)
+    ├── userforward_cog.py  # /userforward commands (your account)
     ├── tele_handler.py     # Telegram auto-forward listener
     ├── gmm_cog.py          # /gmm game
     └── record.py           # /record commands

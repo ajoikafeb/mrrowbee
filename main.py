@@ -14,6 +14,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 DISCORD_TOKEN = os.getenv('DISCORD_TOKEN')
+USER_TOKEN = os.getenv('USER_TOKEN')
 API_ID = int(os.getenv('API_ID'))
 API_HASH = os.getenv('API_HASH')
 SESSION_PATH = os.getenv('SESSION_PATH', 'telegram_session/user')
@@ -30,6 +31,7 @@ async def main():
         logger.info("Telegram client started")
 
         bot.tele_client = tele_client
+        bot.user_token = USER_TOKEN
 
         for file in os.listdir('cogs'):
             if file.endswith('.py') and file != '__init__.py':
