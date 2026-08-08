@@ -10,6 +10,20 @@ from cogs.tele_handler import _send_via_user
 _CODE_RE = re.compile(r'^[A-Z0-9]{3,20}$')
 
 
+async def _safe_defer(interaction: discord.Interaction):
+    try:
+        await interaction.response.defer(ephemeral=True)
+    except (discord.errors.NotFound, discord.errors.InteractionResponded):
+        pass
+
+
+async def _safe_send(interaction: discord.Interaction, content):
+    try:
+        await interaction.followup.send(content)
+    except (discord.errors.NotFound, discord.errors.InteractionResponded):
+        pass
+
+
 def _format_codes(text: str) -> str:
     lines = text.split('\n')
     result = []
@@ -47,7 +61,7 @@ class AddMultiSelect(discord.ui.Select):
             if ch in user_channels:
                 skipped.append(ch)
             else:
-                user_channels[ch] = {'discord_channel_id': cid}
+                user_channels[ch] = {'discord_channel_id': cid, 'enabled': True}
                 added.append(ch)
 
         if added:
@@ -102,7 +116,7 @@ class UserForwardCog(commands.Cog):
     @app_commands.describe(channels='Telegram channel(s) — comma-separated (e.g. @a,@b)', channel_id='Target Discord channel ID')
     @app_commands.autocomplete(channels=_dialog_autocomplete)
     async def add(self, interaction: discord.Interaction, channels: str, channel_id: str):
-        await interaction.response.defer(ephemeral=True)
+        await _safe_defer(interaction)
 
         if not channel_id.isdigit():
             await interaction.followup.send('channel_id must be a numeric Discord channel ID.')
@@ -129,7 +143,7 @@ class UserForwardCog(commands.Cog):
             except Exception as e:
                 failed.append(f'{ch} ({e})')
                 continue
-            user_channels[ch] = {'discord_channel_id': int(channel_id)}
+            user_channels[ch] = {'discord_channel_id': int(channel_id), 'enabled': True}
             added.append(ch)
 
         if added:
@@ -147,7 +161,7 @@ class UserForwardCog(commands.Cog):
     @uf.command(name='addmulti', description='Add multiple channels via select menu')
     @app_commands.describe(channel_id='Target Discord channel ID')
     async def addmulti(self, interaction: discord.Interaction, channel_id: str):
-        await interaction.response.defer(ephemeral=True)
+        await _safe_defer(interaction)
 
         if not channel_id.isdigit():
             await interaction.followup.send('channel_id must be numeric.')
@@ -201,11 +215,54 @@ class UserForwardCog(commands.Cog):
         except Exception as e:
             return f'{channel}: {e}'
 
+    async def _set_enabled(self, interaction: discord.Interaction, channel: str, state: bool):
+        await _safe_defer(interaction)
+
+        config = load_guild_config(interaction.guild.id)
+        user_channels = config.get('user_telegram_channels', {})
+        if not user_channels:
+            await interaction.followup.send('No user-forward channels yet. Use /userforward add.')
+            return
+
+        if channel.lower() == 'all':
+            for ch in user_channels:
+                if isinstance(user_channels[ch], dict):
+                    user_channels[ch]['enabled'] = state
+            save_guild_config(interaction.guild.id, config)
+            action = 'enabled' if state else 'disabled'
+            await interaction.followup.send(f'{action.capitalize()} all {len(user_channels)} channel(s).')
+            return
+
+        if not channel.startswith('@'):
+            channel = '@' + channel
+        cfg = user_channels.get(channel)
+        if cfg is None:
+            await interaction.followup.send(f'{channel} not registered.')
+            return
+        if not isinstance(cfg, dict):
+            cfg = user_channels[channel] = {'discord_channel_id': cfg}
+        cfg['enabled'] = state
+        save_guild_config(interaction.guild.id, config)
+        action = 'enabled' if state else 'disabled'
+        await interaction.followup.send(f'{channel} {action}.')
+
+    @uf.command(name='enable', description='Enable user-forwarding for a Telegram channel or all')
+    @app_commands.describe(channel='Telegram channel or "all"')
+    @app_commands.autocomplete(channel=_channel_autocomplete)
+    async def enable(self, interaction: discord.Interaction, channel: str):
+        await self._set_enabled(interaction, channel, True)
+
+    @uf.command(name='disable', description='Disable user-forwarding for a Telegram channel or all')
+    @app_commands.describe(channel='Telegram channel or "all"')
+    @app_commands.autocomplete(channel=_channel_autocomplete)
+    async def disable(self, interaction: discord.Interaction, channel: str):
+        await self._set_enabled(interaction, channel, False)
+
     @uf.command(name='test', description='Test forward last message from Telegram channel')
     @app_commands.describe(channel='Telegram channel or "all" for all channels')
     @app_commands.autocomplete(channel=_channel_autocomplete)
     async def test(self, interaction: discord.Interaction, channel: str = None):
-        await interaction.response.defer(ephemeral=True)
+        await _safe_defer(interaction)
 
         config = load_guild_config(interaction.guild.id)
         user_channels = config.get('user_telegram_channels', {})
@@ -236,7 +293,7 @@ class UserForwardCog(commands.Cog):
     @app_commands.describe(channel='Telegram channel to remove or "all" for all')
     @app_commands.autocomplete(channel=_channel_autocomplete)
     async def remove(self, interaction: discord.Interaction, channel: str):
-        await interaction.response.defer(ephemeral=True)
+        await _safe_defer(interaction)
 
         config = load_guild_config(interaction.guild.id)
         user_channels = config.get('user_telegram_channels', {})
@@ -263,7 +320,7 @@ class UserForwardCog(commands.Cog):
 
     @uf.command(name='list', description='List all user-forward channels')
     async def list_channels(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
+        await _safe_defer(interaction)
 
         config = load_guild_config(interaction.guild.id)
         user_channels = config.get('user_telegram_channels', {})
@@ -274,10 +331,14 @@ class UserForwardCog(commands.Cog):
         lines = ['**User-Forward Channels:**']
         for tg_ch, cfg in user_channels.items():
             cid = cfg.get('discord_channel_id') if isinstance(cfg, dict) else cfg
-            dc_ch = interaction.guild.get_channel(int(cid))
+            state = '🟢' if (isinstance(cfg, dict) and cfg.get('enabled', True)) else '🔴'
+            try:
+                dc_ch = interaction.guild.get_channel(int(cid))
+            except (TypeError, ValueError):
+                dc_ch = None
             dc_name = dc_ch.mention if dc_ch else str(cid)
-            lines.append(f'• {tg_ch} → {dc_name}')
-        await interaction.followup.send('\n'.join(lines))
+            lines.append(f'{state} {tg_ch} → {dc_name}')
+        await _safe_send(interaction, '\n'.join(lines))
 
 
 async def setup(bot):

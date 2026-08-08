@@ -8,6 +8,13 @@ from config_utils import load_guild_config, save_guild_config
 _CODE_RE = re.compile(r'^[A-Z0-9]{3,20}$')
 
 
+async def _edit(interaction: discord.Interaction, **kwargs):
+    try:
+        await interaction.response.edit_message(**kwargs)
+    except (discord.errors.NotFound, discord.errors.InteractionResponded):
+        pass
+
+
 def _format_codes(text: str) -> str:
     lines = text.split('\n')
     result = []
@@ -19,25 +26,201 @@ def _format_codes(text: str) -> str:
     return '\n'.join(result)
 
 
-class DeleteChannelView(discord.ui.View):
-    def __init__(self, options):
-        super().__init__(timeout=60)
-        self.add_item(DeleteChannelSelect(options))
+class ForwardConfigView(discord.ui.View):
+    def __init__(self, guild_id, config):
+        super().__init__(timeout=300)
+        self.guild_id = guild_id
+        self.config = config
+        channels = list(config['telegram_channels'])
+        if channels:
+            self.add_item(ChannelSelect(channels))
+            self.add_item(GlobalToggleButton(channels, config))
+
+    async def on_timeout(self):
+        for item in self.children:
+            item.disabled = True
+
+    def list_embed(self):
+        embed = discord.Embed(title='Forward Config', color=discord.Color.blue())
+        if not self.config['telegram_channels']:
+            embed.description = 'No channels yet. Use `/forward add <@channel>` first.'
+            return embed
+        for ch, cfg in self.config['telegram_channels'].items():
+            dc = f'<#{cfg["discord_channel_id"]}>' if cfg.get('discord_channel_id') else 'not set'
+            rl = f'<@&{cfg["role_id"]}>' if cfg.get('role_id') else 'not set'
+            status = '🟢' if cfg.get('enabled', True) else '🔴'
+            embed.add_field(name=f'{status} {ch}', value=f'Discord: {dc}\nRole: {rl}', inline=False)
+        return embed
+
+    def detail_embed(self, channel):
+        cfg = self.config['telegram_channels'][channel]
+        dc = f'<#{cfg["discord_channel_id"]}>' if cfg.get('discord_channel_id') else 'not set'
+        rl = f'<@&{cfg["role_id"]}>' if cfg.get('role_id') else 'not set'
+        state = 'Enabled' if cfg.get('enabled', True) else 'Disabled'
+        embed = discord.Embed(title=f'Config: {channel}', color=discord.Color.green() if cfg.get('enabled', True) else discord.Color.red())
+        embed.add_field(name='Status', value=state, inline=False)
+        embed.add_field(name='Discord channel', value=dc, inline=False)
+        embed.add_field(name='Role', value=rl, inline=False)
+        return embed
+
+    async def show_list(self, interaction):
+        view = ForwardConfigView(self.guild_id, self.config)
+        await _edit(interaction, embed=view.list_embed(), view=view)
+
+    async def show_detail(self, interaction, channel):
+        view = ChannelDetailView(self, channel)
+        await _edit(interaction, embed=self.detail_embed(channel), view=view)
 
 
-class DeleteChannelSelect(discord.ui.Select):
-    def __init__(self, options):
-        super().__init__(placeholder='Select a channel to clear config...', min_values=1, max_values=1, options=options)
+class ChannelSelect(discord.ui.Select):
+    def __init__(self, channels):
+        opts = [discord.SelectOption(label=ch[:100], value=ch) for ch in channels[:25]]
+        super().__init__(placeholder='Select a channel to view/edit', min_values=1, max_values=1, options=opts)
 
     async def callback(self, interaction: discord.Interaction):
-        channel = self.values[0]
-        config = load_guild_config(interaction.guild.id)
-        if channel not in config['telegram_channels']:
-            await interaction.response.edit_message(content=f'{channel} not found.', view=None)
+        await self.view.show_detail(interaction, self.values[0])
+
+
+class ChannelDetailView(discord.ui.View):
+    def __init__(self, parent, channel):
+        super().__init__(timeout=300)
+        self.parent = parent
+        self.channel = channel
+        self.add_item(SetDiscordButton())
+        self.add_item(SetRoleButton())
+        self.add_item(ToggleButton(parent.config['telegram_channels'][channel].get('enabled', True)))
+        self.add_item(RemoveButton())
+        self.add_item(BackButton())
+
+    async def on_timeout(self):
+        for item in self.children:
+            item.disabled = True
+
+    def update(self, **changes):
+        cfg = self.parent.config['telegram_channels'][self.channel]
+        cfg.update(changes)
+        save_guild_config(self.parent.guild_id, self.parent.config)
+
+    async def refresh(self, interaction):
+        await _edit(interaction, embed=self.parent.detail_embed(self.channel), view=self)
+
+
+class ToggleButton(discord.ui.Button):
+    def __init__(self, enabled):
+        super().__init__(
+            label='Disable' if enabled else 'Enable',
+            style=discord.ButtonStyle.success if enabled else discord.ButtonStyle.secondary,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        detail = self.view
+        cfg = detail.parent.config['telegram_channels'][detail.channel]
+        cfg['enabled'] = not cfg.get('enabled', True)
+        save_guild_config(detail.parent.guild_id, detail.parent.config)
+        self.label = 'Disable' if cfg['enabled'] else 'Enable'
+        self.style = discord.ButtonStyle.success if cfg['enabled'] else discord.ButtonStyle.secondary
+        await detail.refresh(interaction)
+
+
+class GlobalToggleButton(discord.ui.Button):
+    def __init__(self, channels, config):
+        super().__init__(style=discord.ButtonStyle.secondary)
+        self.config = config
+        self._sync(channels)
+
+    def _sync(self, channels):
+        self.enabled_state = any(not self.config['telegram_channels'][ch].get('enabled', True) for ch in channels)
+        self.label = 'Enable All' if self.enabled_state else 'Disable All'
+        self.style = discord.ButtonStyle.success if self.enabled_state else discord.ButtonStyle.danger
+
+    async def callback(self, interaction: discord.Interaction):
+        view = self.view
+        for ch in view.config['telegram_channels']:
+            view.config['telegram_channels'][ch]['enabled'] = not self.enabled_state
+        save_guild_config(view.guild_id, view.config)
+        await view.show_list(interaction)
+
+
+class SetDiscordButton(discord.ui.Button):
+    def __init__(self):
+        super().__init__(label='Set Discord', style=discord.ButtonStyle.primary)
+
+    async def callback(self, interaction: discord.Interaction):
+        opts = [discord.SelectOption(label=f'#{c.name}'[:100], value=str(c.id)) for c in interaction.guild.text_channels[:25]]
+        if not opts:
+            await _edit(interaction, content='No text channels in this guild.', view=self.view)
             return
-        config['telegram_channels'][channel] = {"discord_channel_id": None, "role_id": None}
-        save_guild_config(interaction.guild.id, config)
-        await interaction.response.edit_message(content=f'Config for {channel} cleared.', view=None)
+        await _edit(interaction, view=TargetPickerView(self.view, opts, 'discord'))
+
+
+class SetRoleButton(discord.ui.Button):
+    def __init__(self):
+        super().__init__(label='Set Role', style=discord.ButtonStyle.primary)
+
+    async def callback(self, interaction: discord.Interaction):
+        roles = [r for r in interaction.guild.roles if not r.is_default()]
+        opts = [discord.SelectOption(label=f'@{r.name}'[:100], value=str(r.id)) for r in roles[:25]]
+        if not opts:
+            await _edit(interaction, content='No roles in this guild.', view=self.view)
+            return
+        await _edit(interaction, view=TargetPickerView(self.view, opts, 'role'))
+
+
+class TargetPickerView(discord.ui.View):
+    def __init__(self, detail_view, options, kind):
+        super().__init__(timeout=300)
+        self.detail_view = detail_view
+        self.kind = kind
+        self.add_item(TargetSelect(options, kind))
+        self.add_item(BackButton(to_detail=detail_view))
+
+    async def on_timeout(self):
+        for item in self.children:
+            item.disabled = True
+
+
+class TargetSelect(discord.ui.Select):
+    def __init__(self, options, kind):
+        ph = 'Select Discord channel' if kind == 'discord' else 'Select role'
+        super().__init__(placeholder=ph, min_values=1, max_values=1, options=options)
+
+    async def callback(self, interaction: discord.Interaction):
+        detail = self.view.detail_view
+        value = int(self.values[0])
+        if self.view.kind == 'discord':
+            detail.update(discord_channel_id=value)
+        else:
+            detail.update(role_id=value)
+        await detail.refresh(interaction)
+
+
+class RemoveButton(discord.ui.Button):
+    def __init__(self):
+        super().__init__(label='Remove', style=discord.ButtonStyle.danger)
+        self.confirming = False
+
+    async def callback(self, interaction: discord.Interaction):
+        detail = self.view
+        if not self.confirming:
+            self.confirming = True
+            self.label = 'Confirm remove?'
+            await _edit(interaction, view=detail)
+            return
+        del detail.parent.config['telegram_channels'][detail.channel]
+        save_guild_config(detail.parent.guild_id, detail.parent.config)
+        await detail.parent.show_list(interaction)
+
+
+class BackButton(discord.ui.Button):
+    def __init__(self, to_detail=None):
+        super().__init__(label='Back', style=discord.ButtonStyle.secondary)
+        self.to_detail = to_detail
+
+    async def callback(self, interaction: discord.Interaction):
+        if self.to_detail is not None:
+            await self.to_detail.refresh(interaction)
+        else:
+            await self.view.parent.show_list(interaction)
 
 
 class ForwardCog(commands.Cog):
@@ -72,7 +255,8 @@ class ForwardCog(commands.Cog):
             await tele_client.get_entity(channel)
             config['telegram_channels'][channel] = {
                 "discord_channel_id": None,
-                "role_id": None
+                "role_id": None,
+                "enabled": True
             }
             save_guild_config(interaction.guild.id, config)
             await interaction.followup.send(f'Channel {channel} successfully added!')
@@ -185,19 +369,8 @@ class ForwardCog(commands.Cog):
             if not config['telegram_channels']:
                 await interaction.followup.send('No channels yet. Use /add channel.')
                 return
-            embed = discord.Embed(title='Forward Config List', color=discord.Color.blue())
-            opts = []
-            for ch, cfg in config['telegram_channels'].items():
-                dc = f'<#{cfg["discord_channel_id"]}>' if cfg.get('discord_channel_id') else 'not set'
-                rl = f'<@&{cfg["role_id"]}>' if cfg.get('role_id') else 'not set'
-                embed.add_field(name=ch, value=f'Discord: {dc}\nRole: {rl}', inline=False)
-                dc_plain = interaction.guild.get_channel(cfg['discord_channel_id']).name if cfg.get('discord_channel_id') and interaction.guild.get_channel(cfg['discord_channel_id']) else 'not set'
-                role_obj = interaction.guild.get_role(cfg['role_id']) if cfg.get('role_id') else None
-                role_name = f'@{role_obj.name}' if role_obj else 'not set'
-                label = f'{ch} → #{dc_plain}'
-                opts.append(discord.SelectOption(label=label[:100], value=ch, description=f'Role: {role_name}'))
-            view = DeleteChannelView(opts)
-            await interaction.followup.send(embed=embed, view=view)
+            view = ForwardConfigView(interaction.guild.id, config)
+            await interaction.followup.send(embed=view.list_embed(), view=view)
             return
 
         if not telegram_channel:

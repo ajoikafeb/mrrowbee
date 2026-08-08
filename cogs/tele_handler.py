@@ -1,10 +1,13 @@
 import os
 import re
+import logging
 import aiohttp
 import discord
 from discord.ext import commands
 from telethon import events
 from config_utils import iter_all_configs
+
+logger = logging.getLogger(__name__)
 
 _API = 'https://discord.com/api/v10'
 _CODE_RE = re.compile(r'^[A-Z0-9]{3,20}$')
@@ -22,7 +25,7 @@ def _format_codes(text: str) -> str:
 
 
 async def _send_via_user(token, channel_id, content=None, file_path=None):
-    headers = {'Authorization': token, 'User-Agent': 'DiscordBot (https://discord.com, 10)'}
+    headers = {'Authorization': token, 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'}
     url = f'{_API}/channels/{channel_id}/messages'
     async with aiohttp.ClientSession(headers=headers) as session:
         if file_path:
@@ -32,8 +35,15 @@ async def _send_via_user(token, channel_id, content=None, file_path=None):
             form.add_field('file', open(file_path, 'rb'),
                            filename=os.path.basename(file_path))
             async with session.post(url, data=form) as r:
+                if r.status > 299:
+                    body = await r.text()
+                    logger.error('_send_via_user (file) HTTP %s: %s', r.status, body)
                 return r.status
         async with session.post(url, json={'content': content or '', 'suppress_embeds': True}) as r:
+            if r.status > 299:
+                body = await r.text()
+                logger.error('_send_via_user (text) HTTP %s: %s', r.status, body)
+                logger.error('  channel_id=%s content_len=%d', channel_id, len(content or ''))
             return r.status
 
 
@@ -93,14 +103,14 @@ class TeleHandler(commands.Cog):
 
         for guild_id, config in iter_all_configs():
             cfg = config.get('telegram_channels', {}).get(username)
-            if cfg and cfg.get('discord_channel_id'):
+            if cfg and cfg.get('discord_channel_id') and cfg.get('enabled', True):
                 try:
                     await _forward_bot(event, self.bot, cfg['discord_channel_id'], cfg)
                 except Exception as e:
                     print(f'Forward error (bot) for {username}: {e}')
 
             ucfg = config.get('user_telegram_channels', {}).get(username)
-            if ucfg and ucfg.get('discord_channel_id'):
+            if ucfg and isinstance(ucfg, dict) and ucfg.get('discord_channel_id') and ucfg.get('enabled', True):
                 try:
                     await _forward_user(event, self.bot.user_token, ucfg['discord_channel_id'])
                 except Exception as e:
