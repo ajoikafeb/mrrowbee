@@ -2,7 +2,7 @@
 
 ![icon](asset/icon.png)
 
-**MrRowbee** is a custom Discord bot for managing Telegram channel forwarding, hosting the monthly Guess My Monthly game, and tracking Kick/Shuffle usernames via Record.
+**MrRowbee** is a custom Discord bot for managing Telegram channel forwarding, hosting the monthly Guess My Monthly game, and posting daily code recaps.
 
 ---
 
@@ -55,18 +55,24 @@ Forward via your Discord user account (user token). No role mentions, target by 
 | `/userforward addmulti <channel_id>` | Add multiple channels via select menu |
 | `/userforward test [channel]` | Test forward the last message |
 | `/userforward remove <channel>` | Remove a channel |
+| `/userforward enable/disable <channel|all>` | Toggle forwarding per channel or all |
 | `/userforward list` | List all configured channels |
 
 ---
 
-### 4. Record
-Track Kick and Shuffle username pairs with duplicate detection.
+### 4. Daily Recap
+Daily recap of promo codes sent to the forward channel (from Telegram history).
 
 | Command | Description |
 |---------|-------------|
-| `/record add <kick> <shuffle>` | Add a Kick + Shuffle account record |
-| `/record check <username>` | Find record by Kick or Shuffle username |
-| `/record remove <username>` | Remove a record |
+| `/recap` | Post today's recap manually (auto-runs daily) |
+
+---
+
+### 5. Bot Status
+| Command | Description |
+|---------|-------------|
+| `/botstat` | Bot uptime, forward status, recap loop, GMM status |
 
 ---
 
@@ -76,7 +82,6 @@ Track Kick and Shuffle username pairs with duplicate detection.
 ├── main.py                 # Entry point
 ├── config_utils.py         # Config load/save helpers
 ├── config/                 # Per-guild config JSONs
-├── records.db              # SQLite database (Record)
 ├── .env                    # Credentials (DISCORD_TOKEN, API_ID, API_HASH)
 ├── .env.example            # Template credentials (USER_TOKEN for user-forward)
 ├── .gitignore
@@ -90,7 +95,8 @@ Track Kick and Shuffle username pairs with duplicate detection.
     ├── userforward_cog.py  # /userforward commands (your account)
     ├── tele_handler.py     # Telegram auto-forward listener
     ├── gmm_cog.py          # /gmm game
-    └── record.py           # /record commands
+    ├── recap_cog.py        # /recap daily codes
+    └── botstat_cog.py      # /botstat
 ```
 
 ## Setup
